@@ -1,30 +1,25 @@
-# Multiple Gemfiles for Heroku
+# Multiple Gemfiles for Dokku
 
 A buildpack that gives your Ruby app the ability to run with multiple Gemfiles. It works
-alongside Heroku's ruby buildpack.
+alongside a Ruby buildpack (originally written for Heroku, adapted for Dokku).
 
 You may want to use this during Rails upgrades to run two Rails versions simultaneously in the
-same Heroku environment. For example, you could have some of your dynos running the current Rails version, and the rest of your dynos running the next Rails version.
+same environment. For example, you could have some apps running the current Rails version, and
+others running the next Rails version.
 
-- Capable of running 2 different gemfiles `Gemfile` and `Gemfile.next` from one Heroku slug
-- Configurable to run tests against both gemfiles when using Heroku CI parallel
-- Allows you to run two Rails versions in production
-- Uses an env var to specify which dynos you want to use `Gemfile.next`
+- Capable of running 2 different gemfiles `Gemfile` and `Gemfile.next` from one slug
+- Allows you to run two Rails versions across different Dokku apps (e.g. staging vs production)
+- Uses a config var to opt-in to `Gemfile.next` per app
 
 ## Setup
 
 1. **WARNING** You should not assume my copy of this repo will continue to exist, or be stable, or secure for your application in the future. Fork this repo so you have a copy under your control under your own GitHub account.
 
-2. Add a buildpack after your existing heroku/ruby buildpack. For `app.json` see below. Replace `YOUR-GITHUB-ACCOUNT` with your GitHub user/org name.
+2. Add the buildpack to your app's `.buildpacks` file (after your Ruby buildpack):
 
 ```
-"buildpacks": [
-  { "url": "heroku/ruby" },
-  { "url": "https://github.com/YOUR-GITHUB-ACCOUNT/heroku-buildpack-multiple-gemfiles" }
-]
+https://github.com/YOUR-GITHUB-ACCOUNT/heroku-buildpack-multiple-gemfiles
 ```
-
-If you want Heroku CI support, you'll also need to include this buildpack in the `environments > test > buildpacks` array in `app.json`.
 
 3. Create `Gemfile.next` with its dependencies in your project root. This is the same directory as your existing `Gemfile`.
 
@@ -35,39 +30,36 @@ BUNDLE_GEMFILE=Gemfile.next bundle install
 
 5. Commit `Gemfile.next` and `Gemfile.next.lock` to your git repository.
 
-6. For Heroku CI support, set the `DEPENDENCIES_NEXT_CI_NODES` environment variable (in the `environments > test > env` object in `app.json`) to a comma-separated string of node indexes you want to use `Gemfile.next`.
+6. To opt an app in to using `Gemfile.next`, set `BUNDLE_GEMFILE`:
 
-For example, if you have 4 CI nodes in total, and you want the first 2 nodes to use `Gemfile` (the default), and the last 2 nodes to use `Gemfile.next`, set the following:
-
-```
-"DEPENDENCIES_NEXT_CI_NODES": "2,3"
+```sh
+dokku config:set <app> BUNDLE_GEMFILE=Gemfile.next
 ```
 
-(CI nodes are zero-indexed.)
-
-7. To specify which dynos use `Gemfile.next`, set the `DEPENDENCIES_NEXT_DYNOS` environment variable to a comma-separated string of dyno names with glob/wildcard (`*`) support.
-
-- `DEPENDENCIES_NEXT_DYNOS=*` would cause all dynos to use `Gemfile.next`.
-- `DEPENDENCIES_NEXT_DYNOS=worker.1,scheduler.*,web.*,run.*` would cause `worker.1` and all `scheduler`, `web` and one-off `run` dynos to use `Gemfile.next`. All other dynos would use `Gemfile`.
-- `DEPENDENCIES_NEXT_DYNOS=web.5,web.6,worker.3` would cause dynos `web.5`, `web.6`, and `worker.3` to use `Gemfile.next`. All other dynos would use `Gemfile`.
+Apps without this config var will use the default `Gemfile`.
 
 
 ## How it works
 
-When Heroku builds your app, these additional steps are performed by this buildpack:
+When Dokku builds your app, these additional steps are performed by this buildpack:
 
 - Installs gems specified in `Gemfile.next.lock` into your slug.
 
-- Writes a shell script in your dyno's `.profile.d/` directory which sets environment variables on startup `BUNDLE_GEMFILE=Gemfile.next` and `DEPENDENCIES_NEXT=true` for the dynos you specify in the `DEPENDENCIES_NEXT_DYNOS` environment variable (or `DEPENDENCIES_NEXT_CI_NODES` for Heroku CI).
+- Writes a shell script in `.profile.d/` which runs on container startup and sets
+  `BUNDLE_GEMFILE=$HOME/Gemfile.next` and `DEPENDENCIES_NEXT=true` if either config var is set.
 
 
 ## Rollback to Gemfile
 
-If you need to rollback to using `Gemfile` on a dyno instead of `Gemfile.next`, change the value of `DEPENDENCIES_NEXT_DYNOS`. All dynos will restart and only those dynos specified in `DEPENDENCIES_NEXT_DYNOS` will use `Gemfile.next`. All other dynos will use `Gemfile`. If you want no dynos to use `Gemfile.next`, you can delete the `DEPENDENCIES_NEXT_DYNOS` environment variable.
+To stop an app from using `Gemfile.next`, unset the config var and redeploy:
+
+```sh
+dokku config:unset <app> BUNDLE_GEMFILE
+```
 
 
 ## How to run a Rails console using Gemfile.next
 
 ```sh
-heroku run --app YOUR_HEROKU_APP_NAME -- BUNDLE_GEMFILE=Gemfile.next bundle exec rails console
+dokku run <app> env BUNDLE_GEMFILE=Gemfile.next bundle exec rails console
 ```

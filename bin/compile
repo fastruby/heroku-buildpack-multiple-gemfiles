@@ -49,57 +49,24 @@ if [ $bundle_install_status -ne 0 ]; then
   error "bundle install error: This can happen when Gemfile.next.lock falls out of sync with Gemfile.next. Check the committed Gemfile.next.lock is up-to-date."
 fi
 
-echo "-----> Writing .profile.d/multiple-gemfiles.sh to run on dyno startup"
+echo "-----> Writing .profile.d/multiple-gemfiles.sh to run on startup"
 mkdir -p .profile.d
 cat<<\EOF > .profile.d/multiple-gemfiles.sh
-server_id=$DYNO
+echo "[multiple-gemfiles.sh] Checking Gemfile.next configuration"
 
-echo "[multiple-gemfiles.sh] Preparing env vars for server: $server_id"
-echo "---------------------> Unsetting DEPENDENCIES_NEXT"
-unset DEPENDENCIES_NEXT
-echo "---------------------> Unsetting BUNDLE_GEMFILE"
-unset BUNDLE_GEMFILE
+# Use Gemfile.next if BUNDLE_GEMFILE points at Gemfile.next:
+#   dokku config:set <app> BUNDLE_GEMFILE=Gemfile.next
 
-# DEPENDENCIES_NEXT_DYNOS is a comma-separated string of dynos that should use Gemfile.next,
-# and glob wildcards can be used in the following ways:
-#     * => matches all dynos (*.* also works the same)
-# web.* => matches all web dynos
-#   *.2 => matches all dynos with index 2, e.g. web.2, worker.2, resque.2, etc.
-#
-# Examples:
-#               Selected dynos only: DEPENDENCIES_NEXT_DYNOS=web.9,web.10,worker.10,resque.3
-#                         All dynos: DEPENDENCIES_NEXT_DYNOS=*
-#   All scheduler and one-off dynos: DEPENDENCIES_NEXT_DYNOS=scheduler.*,run.*
-# web.1, web.2 and all worker dynos: DEPENDENCIES_NEXT_DYNOS=web.1,web.2,worker.*
-#           All index 1 and 2 dynos: DEPENDENCIES_NEXT_DYNOS=*.1,*.2
-next_server_ids=$DEPENDENCIES_NEXT_DYNOS
-
-function is_next_server() {
-  # Split on comma into next_servers array
-  IFS=',' # set comma as delimiter
-  read -ra next_servers <<< "$next_server_ids" # split on comma delimiter
-
-  for next_server in "${next_servers[@]}"; do
-    # This supports glob matching (*)
-    if [[ "$server_id" == $next_server ]]; then
-      # matches => this server will use Gemfile.next.
-      true
-      return
-    fi
-  done
-
-  # No match => this server will use Gemfile.
-  false
-  return
-}
-
-if [ -n "$next_server_ids" ]; then
-  if is_next_server; then
-    echo "---------------------> Setting DEPENDENCIES_NEXT=true"
-    export DEPENDENCIES_NEXT=true
-    echo "---------------------> Setting BUNDLE_GEMFILE=$HOME/Gemfile.next"
-    export BUNDLE_GEMFILE=$HOME/Gemfile.next
-  fi
+if [[ "$BUNDLE_GEMFILE" == *"Gemfile.next"* ]]; then
+  echo "---------------------> Setting DEPENDENCIES_NEXT=true"
+  export DEPENDENCIES_NEXT=true
+  echo "---------------------> Setting BUNDLE_GEMFILE=$HOME/Gemfile.next"
+  export BUNDLE_GEMFILE=$HOME/Gemfile.next
+else
+  echo "---------------------> Unsetting DEPENDENCIES_NEXT"
+  unset DEPENDENCIES_NEXT
+  echo "---------------------> Unsetting BUNDLE_GEMFILE"
+  unset BUNDLE_GEMFILE
 fi
 
 EOF
